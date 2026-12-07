@@ -38,7 +38,6 @@ jobs:
               -o "${out}" \
               ./cmd/swarm-auto-drain
           done
-          (cd dist && sha256sum swarm-auto-drain-linux-* > SHA256SUMS)
 
       - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
@@ -48,9 +47,28 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
 
+      # One .deb per architecture around the binary above, for the apt
+      # repository at deb.matchory.net. After the SBOM step, so the SBOM
+      # describes the binaries only. nfpm needs a newer Go than go.mod:
+      # GOTOOLCHAIN=auto fetches it for this command.
+      - name: Build Debian packages
+        env:
+          TAG: ${{ github.ref_name }}
+          GOTOOLCHAIN: auto
+        run: |
+          for arch in amd64 arm64; do
+            ARCH="${arch}" VERSION="${TAG#v}" \
+              go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0 package \
+              --packager deb --config nfpm.yaml \
+              --target "dist/swarm-auto-drain_${TAG#v}_${arch}.deb"
+          done
+          (cd dist && sha256sum -- swarm-auto-drain-linux-* *.deb > SHA256SUMS)
+
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/swarm-auto-drain-linux-*
+          subject-path: |
+            dist/swarm-auto-drain-linux-*
+            dist/*.deb
 
       - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
@@ -77,3 +95,17 @@ jobs:
         run: |
           gh release create "${TAG}" --verify-tag --title "${TAG}" \
             --notes-file "${RUNNER_TEMP}/notes.md" dist/*
+
+  # The apt repository downloads the .deb assets from the release above and
+  # checks each one's attestation. It accepts this workflow file only, at a
+  # version tag, so this job has to stay in this file.
+  publish-deb:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # download the release assets
+      id-token: write # OIDC token for the publisher
+      attestations: read # fetch the attestations
+    steps:
+      - uses: matchory/deb-repository/publish@36a5cc250ebb13832bf2d54449924dedc3ea0350 # v1.0.0

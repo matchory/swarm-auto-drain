@@ -9,6 +9,13 @@ spelled out under the [Compatibility](#compatibility) section below.
 
 ## [Unreleased]
 
+### Added
+
+- **Debian packages.** Each release also carries
+  `swarm-auto-drain_<version>_amd64.deb` and `_arm64.deb`, holding the release
+  binary as `/usr/bin/swarm-auto-drain` and nothing else, and publishes them to
+  the apt repository at deb.matchory.net.
+
 ## [2.0.1] — 2026-10-22
 
 ### Fixed
