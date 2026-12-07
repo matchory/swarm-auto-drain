@@ -83,7 +83,7 @@ jobs:
     permissions:
       id-token: write # Sigstore signing identity
       attestations: write # store the attestations
-    uses: matchory/deb-repository/.github/workflows/attest.yml@83901c5dc433026417d030438c360a184f07f1e1 # v2.0.0
+    uses: matchory/deb-repository/.github/workflows/attest.yml@873752a3ed715dfb1774dcc8c3e34d295996d79a # v2.0.0
     with:
       artifacts: deb
 
@@ -153,4 +153,4 @@ jobs:
       id-token: write # OIDC token for the publisher
       attestations: read # fetch the attestations
     steps:
-      - uses: matchory/deb-repository/publish@83901c5dc433026417d030438c360a184f07f1e1 # v2.0.0
+      - uses: matchory/deb-repository/publish@873752a3ed715dfb1774dcc8c3e34d295996d79a # v2.0.0
