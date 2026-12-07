@@ -10,6 +10,11 @@ x-node: &node
   privileged: true
   environment:
     DOCKER_TLS_CERTDIR: ""
+  # /run is wiped on every start, as on a rebooted host. Otherwise a stale
+  # containerd.pid left by a killed dockerd can name a live process after
+  # restart; dockerd then adopts it as containerd and never comes up.
+  tmpfs:
+    - /run
   volumes:
     - ./bin:/e2e/bin:ro
     - ./peers.json:/e2e/peers.json:ro

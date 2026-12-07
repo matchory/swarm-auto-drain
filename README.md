@@ -58,8 +58,10 @@ Running it: [`docs/guide.md`](docs/guide.md).
 
 ## Releases
 
-Each `v*` tag publishes static `linux/amd64` and `linux/arm64` binaries,
-`SHA256SUMS`, an SPDX SBOM, and build-provenance and SBOM attestations:
+Each `v*` tag publishes static `linux/amd64` and `linux/arm64` binaries, a
+`.deb` per architecture holding the same binary as `/usr/bin/swarm-auto-drain`,
+`SHA256SUMS`, an SPDX SBOM, and build-provenance and SBOM attestations. The
+`.deb` files also go to the apt repository at deb.matchory.net.
 
 ```bash
 gh attestation verify swarm-auto-drain-linux-amd64 --owner matchory

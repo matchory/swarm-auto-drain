@@ -1,0 +1,19 @@
+# The .deb the release workflow builds per architecture from the binary in
+# dist/, for the apt repository at deb.matchory.net. It holds the binary only:
+# the systemd unit and the configuration stay with Puppet.
+#   ARCH=amd64 VERSION=2.0.2 nfpm package --packager deb --config nfpm.yaml
+name: swarm-auto-drain
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+maintainer: Matchory GmbH <engineering@matchory.com>
+description: Rolling-reboot coordinator for Docker Swarm (reboot slots, quorum guard, drain)
+homepage: https://github.com/matchory/swarm-auto-drain
+license: MIT
+section: admin
+contents:
+  - src: dist/swarm-auto-drain-linux-${ARCH}
+    dst: /usr/bin/swarm-auto-drain
+    expand: true
+    file_info:
+      mode: 0755
