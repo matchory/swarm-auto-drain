@@ -282,7 +282,8 @@ test_quorum() {
 
 test_demoted_manager() {
   log "a demoted manager answers 'not a manager'; promoted again, it serves"
-  q node demote "$(fqdn whale-3)" >/dev/null
+  # Role changes race swarm's own node updates ("update out of sequence").
+  wait_for "demote whale-3" 30 q node demote "$(fqdn whale-3)"
   wait_for "whale-3 demoted" 120 not_manager whale-3
   call whale-4 whale-3 GET /status && expect 503
   grep -q '"not a manager"' <<<"${BODY}" || fail "body ${BODY}"
@@ -290,7 +291,7 @@ test_demoted_manager() {
   call whale-3 whale-1 POST /acquire && expect 200
   grep -q '"reboot-slot-1"' <<<"${BODY}" || fail "demoted manager did not get a worker slot: ${BODY}"
   call whale-3 whale-1 POST /release && expect 200
-  q node promote "$(fqdn whale-3)" >/dev/null
+  wait_for "promote whale-3" 30 q node promote "$(fqdn whale-3)"
   wait_for "whale-3 promoted" 120 x whale-3 docker node ls
   call whale-4 whale-3 GET /status && expect 200
 }
