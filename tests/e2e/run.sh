@@ -40,6 +40,22 @@ call() {
 }
 expect() { [ "${CODE}" = "$1" ] || fail "expected $1, got ${CODE} ${BODY}"; }
 
+# acquire_eventually FROM VIA: a client retrying /acquire through a manager
+# failover. While the swarm elects a leader and workers report to it, /acquire
+# can answer 5xx, 408 or nothing; keep trying for about three minutes.
+acquire_eventually() {
+  local deadline=$((SECONDS + 180))
+  while :; do
+    call "$1" "$2" POST /acquire
+    case "${CODE}" in
+      200) return ;;
+      000 | 408 | 5??) [ "${SECONDS}" -lt "${deadline}" ] || fail "no 200 within 180s, last ${CODE} ${BODY}" ;;
+      *) fail "expected 200, got ${CODE} ${BODY}" ;;
+    esac
+    sleep 5
+  done
+}
+
 # Cluster state is read through QUERY, a manager that is up.
 QUERY=whale-1
 q() { d "${QUERY}" "$@"; }
@@ -169,6 +185,14 @@ teardown() {
     for n in whale-1 whale-2 whale-3; do
       echo "--- ${n} coordinator log (tail)"
       x "$n" tail -n 30 /var/log/swarm-auto-drain.log 2>/dev/null || true
+    done
+    for n in whale-1 whale-2 whale-3; do
+      echo "--- ${n} node ls"
+      d "$n" node ls 2>&1 || true
+    done
+    for n in whale-1 whale-2 whale-3 whale-4; do
+      echo "--- ${n} dockerd log (tail)"
+      "${COMPOSE[@]}" logs --no-color --no-log-prefix --tail 40 "$n" 2>&1 || true
     done
   fi
   [ -n "${KEEP:-}" ] || "${COMPOSE[@]}" down -v -t 1 >/dev/null 2>&1 || true
@@ -341,11 +365,9 @@ test_manager_dies_mid_drain() {
   sleep 4
   stop_node whale-1
   wait
-  # whale-1 is usually the raft leader: until whale-4 reports to the new one,
-  # its stopped task still counts, the retry can time out (408, rolled back),
-  # and the client retries again.
-  call whale-4 whale-2 POST /acquire
-  if [ "${CODE}" != 200 ]; then call whale-4 whale-2 POST /acquire && expect 200; fi
+  # whale-1 is usually the raft leader: during the election and until whale-4
+  # reports to the new one, /acquire can fail or time out (rolled back).
+  acquire_eventually whale-4 whale-2
   [ "$(running_on whale-4)" = 0 ] || fail "containers still running on whale-4"
   call whale-4 whale-2 POST /release && expect 200
   start_node whale-1
@@ -365,9 +387,9 @@ test_leader_election_mid_drain() {
   wait
   cat "${TMPDIR:-/tmp}/sad-e2e-leader"
   CODE=$(sed 's/.*: \([0-9]*\).*/\1/' "${TMPDIR:-/tmp}/sad-e2e-leader")
-  # During the election Docker calls can time out: the coordinator answers
-  # 500 after rolling back, and the client retries.
-  if [ "${CODE}" != 200 ]; then call whale-4 "${via}" POST /acquire && expect 200; fi
+  # During the election Docker calls can time out or find no leader: the
+  # coordinator answers 500 after rolling back, and the client retries.
+  [ "${CODE}" = 200 ] || acquire_eventually whale-4 "${via}"
   [ "$(running_on whale-4)" = 0 ] || fail "containers still running on whale-4"
   call whale-4 "${via}" POST /release && expect 200
   expect_slots ""
