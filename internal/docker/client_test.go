@@ -7,9 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/swarm"
-	dockerclient "github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/swarm"
+	dockerclient "github.com/moby/moby/client"
 )
 
 // fakeDaemon serves /nodes and /tasks for one node, applying the
@@ -22,17 +21,18 @@ func fakeDaemon(t *testing.T, tasks []swarm.Task) *dockerClient {
 		_ = json.NewEncoder(w).Encode([]swarm.Node{node})
 	})
 	mux.HandleFunc("GET /v1.47/tasks", func(w http.ResponseWriter, r *http.Request) {
-		args, err := filters.FromJSON(r.URL.Query().Get("filters"))
-		if err != nil {
+		// The wire format: {"term": {"value": true, ...}, ...}.
+		var args map[string]map[string]bool
+		if err := json.Unmarshal([]byte(r.URL.Query().Get("filters")), &args); err != nil {
 			t.Errorf("filters: %v", err)
 		}
 		out := []swarm.Task{}
 		for i := range tasks {
 			task := &tasks[i]
-			if task.NodeID != args.Get("node")[0] {
+			if !args["node"][task.NodeID] {
 				continue
 			}
-			if args.Contains("desired-state") && !args.ExactMatch("desired-state", string(task.DesiredState)) {
+			if ds, ok := args["desired-state"]; ok && !ds[string(task.DesiredState)] {
 				continue
 			}
 			out = append(out, *task)
@@ -41,8 +41,8 @@ func fakeDaemon(t *testing.T, tasks []swarm.Task) *dockerClient {
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	cli, err := dockerclient.NewClientWithOpts(dockerclient.WithHost("tcp://"+srv.Listener.Addr().String()),
-		dockerclient.WithVersion("1.47"))
+	cli, err := dockerclient.New(dockerclient.WithHost("tcp://"+srv.Listener.Addr().String()),
+		dockerclient.WithAPIVersion("1.47"))
 	if err != nil {
 		t.Fatal(err)
 	}
