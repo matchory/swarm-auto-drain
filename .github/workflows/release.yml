@@ -7,12 +7,12 @@ on:
 permissions: {}
 
 jobs:
-  release:
+  # Builds without a signing identity: the .deb provenance comes from the
+  # attest job below, which runs none of this repository's steps.
+  build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,18 +62,63 @@ jobs:
               --packager deb --config nfpm.yaml \
               --target "dist/swarm-auto-drain_${TAG#v}_${arch}.deb"
           done
-          (cd dist && sha256sum -- swarm-auto-drain-linux-* *.deb > SHA256SUMS)
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binaries
+          path: |
+            dist/swarm-auto-drain-linux-*
+            dist/swarm-auto-drain.spdx.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deb
+          path: dist/*.deb
+          if-no-files-found: error
+
+  # deb.matchory.net accepts .deb provenance signed by this reusable workflow
+  # only, called from this file.
+  attest:
+    needs: build
+    permissions:
+      id-token: write # Sigstore signing identity
+      attestations: write # store the attestations
+    uses: matchory/deb-repository/.github/workflows/attest.yml@83901c5dc433026417d030438c360a184f07f1e1 # v2.0.0
+    with:
+      artifacts: deb
+
+  # After attest, so the release never ships unattested packages.
+  release:
+    needs: [build, attest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Both artifacts of the build job: the .deb files byte for byte as
+      # the attest job signed them.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+          path: dist
+
+      # The binaries only: the .deb files carry the attest job's provenance,
+      # and the publisher would refuse one signed here.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: |
-            dist/swarm-auto-drain-linux-*
-            dist/*.deb
+          subject-path: dist/swarm-auto-drain-linux-*
 
       - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
           subject-path: dist/swarm-auto-drain-linux-*
           sbom-path: dist/swarm-auto-drain.spdx.json
+
+      - name: Checksums
+        run: (cd dist && sha256sum -- swarm-auto-drain-linux-* *.deb > SHA256SUMS)
 
       # The CHANGELOG section for this tag, or a pointer to the file when the
       # tag has none.
@@ -108,4 +153,4 @@ jobs:
       id-token: write # OIDC token for the publisher
       attestations: read # fetch the attestations
     steps:
-      - uses: matchory/deb-repository/publish@36a5cc250ebb13832bf2d54449924dedc3ea0350 # v1.0.0
+      - uses: matchory/deb-repository/publish@83901c5dc433026417d030438c360a184f07f1e1 # v2.0.0
