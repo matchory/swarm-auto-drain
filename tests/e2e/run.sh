@@ -338,7 +338,11 @@ test_manager_dies_mid_drain() {
   sleep 4
   stop_node whale-1
   wait
-  call whale-4 whale-2 POST /acquire && expect 200
+  # whale-1 is usually the raft leader: until whale-4 reports to the new one,
+  # its stopped task still counts, the retry can time out (408, rolled back),
+  # and the client retries again.
+  call whale-4 whale-2 POST /acquire
+  if [ "${CODE}" != 200 ]; then call whale-4 whale-2 POST /acquire && expect 200; fi
   [ "$(running_on whale-4)" = 0 ] || fail "containers still running on whale-4"
   call whale-4 whale-2 POST /release && expect 200
   start_node whale-1
