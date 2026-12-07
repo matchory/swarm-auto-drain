@@ -9,6 +9,14 @@ spelled out under the [Compatibility](#compatibility) section below.
 
 ## [Unreleased]
 
+### Changed
+
+- **Docker SDK.** The coordinator talks to dockerd through
+  `github.com/moby/moby/client` instead of the frozen
+  `github.com/docker/docker` module, where Docker fixes no longer land. The
+  daemon must speak Docker API 1.40 or later (Docker 19.03+). Behaviour is
+  unchanged.
+
 ## [2.1.0] — 2026-12-07
 
 ### Added

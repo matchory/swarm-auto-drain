@@ -7,12 +7,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/swarm"
-	"github.com/docker/docker/api/types/system"
-	dockerclient "github.com/docker/docker/client"
-	"github.com/docker/docker/errdefs"
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/swarm"
+	"github.com/moby/moby/api/types/system"
+	dockerclient "github.com/moby/moby/client"
 )
 
 var (
@@ -57,10 +55,8 @@ type NodeSummary struct {
 
 // New constructs a real Docker client wrapping the given socket path.
 func New(socketPath string) (Client, error) {
-	cli, err := dockerclient.NewClientWithOpts(
-		dockerclient.WithHost("unix://"+socketPath),
-		dockerclient.WithAPIVersionNegotiation(),
-	)
+	// The client negotiates the API version with the daemon by default.
+	cli, err := dockerclient.New(dockerclient.WithHost("unix://" + socketPath))
 	if err != nil {
 		return nil, fmt.Errorf("docker client: %w", err)
 	}
@@ -73,11 +69,11 @@ type dockerClient struct {
 
 // Info returns the Docker daemon's Info response.
 func (d *dockerClient) Info(ctx context.Context) (system.Info, error) {
-	info, err := d.c.Info(ctx)
+	res, err := d.c.Info(ctx, dockerclient.InfoOptions{})
 	if err != nil {
-		return info, fmt.Errorf("docker info: %w", err)
+		return res.Info, fmt.Errorf("docker info: %w", err)
 	}
-	return info, nil
+	return res.Info, nil
 }
 
 // Close releases the underlying Docker SDK client.
@@ -96,7 +92,7 @@ func (d *dockerClient) ConfigCreate(
 		Annotations: swarm.Annotations{Name: name, Labels: labels},
 		Data:        data,
 	}
-	resp, err := d.c.ConfigCreate(ctx, spec)
+	resp, err := d.c.ConfigCreate(ctx, dockerclient.ConfigCreateOptions{Spec: spec})
 	if err != nil {
 		return "", fmt.Errorf("config create %q: %w", name, err)
 	}
@@ -105,20 +101,20 @@ func (d *dockerClient) ConfigCreate(
 
 // ConfigInspect returns the data and labels of the named swarm Config.
 func (d *dockerClient) ConfigInspect(ctx context.Context, name string) ([]byte, map[string]string, error) {
-	cfg, _, err := d.c.ConfigInspectWithRaw(ctx, name)
+	res, err := d.c.ConfigInspect(ctx, name, dockerclient.ConfigInspectOptions{})
 	if err != nil {
-		if errdefs.IsNotFound(err) {
+		if cerrdefs.IsNotFound(err) {
 			return nil, nil, fmt.Errorf("no such config %q: %w", name, err)
 		}
 		return nil, nil, fmt.Errorf("config inspect %q: %w", name, err)
 	}
-	return cfg.Spec.Data, cfg.Spec.Labels, nil
+	return res.Config.Spec.Data, res.Config.Spec.Labels, nil
 }
 
 // ConfigRemove deletes the named swarm Config.
 func (d *dockerClient) ConfigRemove(ctx context.Context, name string) error {
-	err := d.c.ConfigRemove(ctx, name)
-	if err != nil && errdefs.IsNotFound(err) {
+	_, err := d.c.ConfigRemove(ctx, name, dockerclient.ConfigRemoveOptions{})
+	if err != nil && cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("no such config %q: %w", name, err)
 	}
 	if err != nil {
@@ -129,16 +125,15 @@ func (d *dockerClient) ConfigRemove(ctx context.Context, name string) error {
 
 // NodeList returns a projection of the swarm nodes matching the given filters.
 func (d *dockerClient) NodeList(ctx context.Context, fs map[string][]string) ([]NodeSummary, error) {
-	args := filters.NewArgs()
+	args := make(dockerclient.Filters)
 	for k, vs := range fs {
-		for _, v := range vs {
-			args.Add(k, v)
-		}
+		args.Add(k, vs...)
 	}
-	nodes, err := d.c.NodeList(ctx, types.NodeListOptions{Filters: args})
+	res, err := d.c.NodeList(ctx, dockerclient.NodeListOptions{Filters: args})
 	if err != nil {
 		return nil, fmt.Errorf("node list: %w", err)
 	}
+	nodes := res.Items
 	out := make([]NodeSummary, 0, len(nodes))
 	for i := range nodes {
 		node := &nodes[i]
@@ -164,12 +159,13 @@ func (d *dockerClient) NodeList(ctx context.Context, fs map[string][]string) ([]
 // must select the exact match rather than trusting nodes[0], otherwise we
 // could act on the wrong node.
 func (d *dockerClient) nodeByHostname(ctx context.Context, nodeName string) (swarm.Node, error) {
-	nodes, err := d.c.NodeList(ctx, types.NodeListOptions{
-		Filters: filters.NewArgs(filters.Arg("name", nodeName)),
+	res, err := d.c.NodeList(ctx, dockerclient.NodeListOptions{
+		Filters: make(dockerclient.Filters).Add("name", nodeName),
 	})
 	if err != nil {
 		return swarm.Node{}, fmt.Errorf("node list %q: %w", nodeName, err)
 	}
+	nodes := res.Items
 	var found []swarm.Node
 	for i := range nodes {
 		if nodes[i].Description.Hostname == nodeName {
@@ -199,7 +195,8 @@ func (d *dockerClient) NodeUpdate(ctx context.Context, nodeName, availability st
 			return err
 		}
 		node.Spec.Availability = swarm.NodeAvailability(availability)
-		if err = d.c.NodeUpdate(ctx, node.ID, node.Version, node.Spec); err == nil {
+		_, err = d.c.NodeUpdate(ctx, node.ID, dockerclient.NodeUpdateOptions{Version: node.Version, Spec: node.Spec})
+		if err == nil {
 			return nil
 		}
 		if !strings.Contains(err.Error(), "update out of sequence") {
@@ -222,10 +219,11 @@ func (d *dockerClient) NodeTaskCount(ctx context.Context, nodeName string) (int,
 	if err != nil {
 		return 0, err
 	}
-	tasks, err := d.c.TaskList(ctx, types.TaskListOptions{Filters: filters.NewArgs(filters.Arg("node", node.ID))})
+	res, err := d.c.TaskList(ctx, dockerclient.TaskListOptions{Filters: make(dockerclient.Filters).Add("node", node.ID)})
 	if err != nil {
 		return 0, fmt.Errorf("task list %q: %w", nodeName, err)
 	}
+	tasks := res.Items
 	count := 0
 	for i := range tasks {
 		if !terminalTaskStates[tasks[i].Status.State] {

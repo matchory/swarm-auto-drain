@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/docker/docker/errdefs"
+	cerrdefs "github.com/containerd/errdefs"
 	"go.opentelemetry.io/otel/attribute"
 	otelmetric "go.opentelemetry.io/otel/metric"
 
@@ -204,7 +204,7 @@ func isNotFound(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errdefs.IsNotFound(err) {
+	if cerrdefs.IsNotFound(err) {
 		return true
 	}
 	return strings.Contains(strings.ToLower(err.Error()), "no such config")
@@ -216,7 +216,7 @@ func isAlreadyExists(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errdefs.IsConflict(err) {
+	if cerrdefs.IsConflict(err) {
 		return true
 	}
 	msg := err.Error()
