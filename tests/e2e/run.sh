@@ -7,7 +7,10 @@ cd "$(dirname "$0")"
 
 COMPOSE=(docker compose -f docker-compose.yml)
 IMAGE=alpine:3.21
-DRAIN_TIMEOUT=20
+# After the raft leader dies, a worker's task updates reach the new leader
+# 15-45s late (measured); the drain must outlast that, as 300s does in
+# production. test_drain_timeout_rolls_back's task needs a longer grace.
+DRAIN_TIMEOUT=90
 
 log() { printf '\n=== %s\n' "$*"; }
 fail() {
