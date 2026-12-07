@@ -8,7 +8,7 @@ their requests from their own container, so the source address is what
 identifies them, as on the tailnet. The binary has no test hooks.
 
 ```bash
-tests/e2e/run.sh                      # every scenario, ~6 min
+tests/e2e/run.sh                      # every scenario, ~7 min
 tests/e2e/run.sh test_quorum          # a subset
 KEEP=1 tests/e2e/run.sh test_identity # leave the fixture up
 docker compose -f tests/e2e/docker-compose.yml down -v
